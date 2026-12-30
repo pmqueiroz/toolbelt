@@ -40,7 +40,7 @@ func BuildPlan(a Answers, c Context) ([]Phase, error) {
 	}
 
 	if a.Has(StepSources) {
-		actions, err := shellrc.Plan(c.Shell, c.Now)
+		actions, err := shellrc.Plan(shellEnv(a, c), c.Now)
 		if err != nil {
 			return nil, err
 		}
@@ -51,14 +51,14 @@ func BuildPlan(a Answers, c Context) ([]Phase, error) {
 		if c.PkgErr != nil {
 			return nil, c.PkgErr
 		}
-		add("dependencies", recipeActions(c, recipes.ForOS(c.GOOS), a.Recipes))
+		add("dependencies", recipeActions(c, recipes.ForOS(c.GOOS), a.Recipes, a.Confirmed))
 	}
 
 	if a.Has(StepLanguages) && len(a.Languages) > 0 {
 		if c.PkgErr != nil {
 			return nil, c.PkgErr
 		}
-		add("language tool chains", recipeActions(c, recipes.LanguagesForOS(c.GOOS), a.Languages))
+		add("language tool chains", recipeActions(c, recipes.LanguagesForOS(c.GOOS), a.Languages, nil))
 	}
 
 	if a.Has(StepDots) {
@@ -82,11 +82,31 @@ func BuildPlan(a Answers, c Context) ([]Phase, error) {
 	return phases, nil
 }
 
-func recipeActions(c Context, available []recipes.Recipe, chosen []string) []plan.Action {
-	env := recipes.Env{GOOS: c.GOOS, Pkg: c.Pkg, Run: c.Run}
+func shellEnv(a Answers, c Context) shellrc.Env {
+	env := c.Shell
+	if !a.Has(StepDependencies) {
+		return env
+	}
+	for _, r := range recipes.ForOS(c.GOOS) {
+		if r.LoginShell != "" && slices.Contains(a.Recipes, r.Name) && slices.Contains(a.Confirmed, r.Name) {
+			env.Shell = r.LoginShell
+		}
+	}
+	return env
+}
+
+func recipeActions(c Context, available []recipes.Recipe, chosen, confirmed []string) []plan.Action {
 	var actions []plan.Action
 	for _, r := range available {
 		if slices.Contains(chosen, r.Name) {
+			env := recipes.Env{
+				GOOS:      c.GOOS,
+				Home:      c.Paths.Home,
+				Pkg:       c.Pkg,
+				Run:       c.Run,
+				Now:       c.Now,
+				Confirmed: slices.Contains(confirmed, r.Name),
+			}
 			actions = append(actions, r.Plan(env)...)
 		}
 	}

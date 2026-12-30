@@ -12,6 +12,8 @@ import (
 
 var ErrWingetMissing = errors.New("winget is not installed, install App Installer from the Microsoft Store first")
 
+const wingetUpdateNotApplicable = 0x8A15002B
+
 var wingetCommon = []string{"--exact", "--accept-source-agreements", "--disable-interactivity"}
 
 type winget struct {
@@ -44,6 +46,24 @@ func (w *winget) Install(ctx context.Context, p Package) error {
 	}
 	RefreshPath()
 	return nil
+}
+
+func (w *winget) Upgrade(ctx context.Context, p Package) error {
+	args := append([]string{"upgrade", "--id", p.Winget, "--silent", "--accept-package-agreements"}, wingetCommon...)
+	if err := w.r.Run(ctx, w.bin, args...); err != nil && !alreadyLatest(err) {
+		return err
+	}
+	RefreshPath()
+	return nil
+}
+
+func alreadyLatest(err error) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && isUpdateNotApplicable(exit.ExitCode())
+}
+
+func isUpdateNotApplicable(code int) bool {
+	return uint32(code) == wingetUpdateNotApplicable
 }
 
 func (w *winget) BinDirs() []string {

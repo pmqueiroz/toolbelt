@@ -80,7 +80,7 @@ func Plan(env Env, now time.Time) ([]plan.Action, error) {
 		if err != nil {
 			return nil, err
 		}
-		existing, err := readIfExists(t.Path)
+		existing, err := files.ReadIfExists(t.Path)
 		if err != nil {
 			return nil, err
 		}
@@ -125,7 +125,7 @@ func Remove(existing string) string {
 func RemovalPlan(env Env, now time.Time) ([]plan.Action, error) {
 	var actions []plan.Action
 	for _, path := range rcFiles(env) {
-		existing, err := readIfExists(path)
+		existing, err := files.ReadIfExists(path)
 		if err != nil {
 			return nil, err
 		}
@@ -176,14 +176,6 @@ func removeBlock(content, begin, end string) string {
 		}
 	}
 	return strings.Join(kept, "\n")
-}
-
-func readIfExists(path string) (string, error) {
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return "", nil
-	}
-	return string(data), err
 }
 
 func exists(path string) bool {

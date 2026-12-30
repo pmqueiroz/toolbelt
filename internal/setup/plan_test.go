@@ -21,6 +21,7 @@ func (fakeManager) Name() string                                   { return "bre
 func (fakeManager) ID(p pkgmgr.Package) string                     { return p.Brew }
 func (fakeManager) Installed(context.Context, pkgmgr.Package) bool { return false }
 func (fakeManager) Install(context.Context, pkgmgr.Package) error  { return nil }
+func (fakeManager) Upgrade(context.Context, pkgmgr.Package) error  { return nil }
 func (fakeManager) BinDirs() []string                              { return nil }
 
 func testContext(t *testing.T) Context {
@@ -143,5 +144,27 @@ func TestRenderListsEveryActionAndHidesSecrets(t *testing.T) {
 	}
 	if strings.Contains(out, a.NPMToken) || strings.Contains(out, a.GPGPassphrase) {
 		t.Error("render leaks a secret")
+	}
+}
+
+func TestShellEnvSwitchesToBashOnlyWhenTheDarwinShellQuestionIsConfirmed(t *testing.T) {
+	c := testContext(t)
+	c.GOOS = "darwin"
+	c.Shell.Shell = "/bin/zsh"
+	a := everything()
+	a.Recipes = []string{"os-specific"}
+
+	if got := shellEnv(a, c).Shell; got != "/bin/zsh" {
+		t.Errorf("unconfirmed shell = %q, want /bin/zsh", got)
+	}
+
+	a.Confirmed = []string{"os-specific"}
+	if got := shellEnv(a, c).Shell; got != "bash" {
+		t.Errorf("confirmed shell = %q, want bash", got)
+	}
+
+	a.Steps = []Step{StepSources}
+	if got := shellEnv(a, c).Shell; got != "/bin/zsh" {
+		t.Errorf("shell without dependencies step = %q, want /bin/zsh", got)
 	}
 }

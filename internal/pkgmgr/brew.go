@@ -66,6 +66,10 @@ func (b *brew) Install(ctx context.Context, p Package) error {
 	return b.r.Run(ctx, b.bin, "install", b.kind(p), b.ID(p))
 }
 
+func (b *brew) Upgrade(ctx context.Context, p Package) error {
+	return b.r.Run(ctx, b.bin, "upgrade", b.kind(p), b.ID(p))
+}
+
 func (b *brew) BinDirs() []string {
 	return []string{filepath.Dir(b.bin)}
 }

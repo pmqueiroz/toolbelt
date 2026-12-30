@@ -62,3 +62,15 @@ func TestWithPersistedAppendsNewDirsAfterTheCurrentOnes(t *testing.T) {
 		t.Errorf("withPersisted = %q, want %q", got, want)
 	}
 }
+
+func TestWingetUpdateNotApplicableIsNotAnUpgradeFailure(t *testing.T) {
+	if !isUpdateNotApplicable(0x8A15002B) {
+		t.Error("0x8A15002B means already up to date")
+	}
+	if !isUpdateNotApplicable(int(int32(-1978335189))) {
+		t.Error("the same code read as a signed 32-bit value should match")
+	}
+	if isUpdateNotApplicable(1) {
+		t.Error("exit code 1 is a real failure")
+	}
+}

@@ -15,6 +15,7 @@ type fakeManager struct {
 	goos      string
 	installed map[string]bool
 	installs  []string
+	upgrades  []string
 }
 
 func (f *fakeManager) Name() string {
@@ -43,7 +44,17 @@ func (f *fakeManager) Install(_ context.Context, p pkgmgr.Package) error {
 	return nil
 }
 
-func (f *fakeManager) BinDirs() []string { return nil }
+func (f *fakeManager) Upgrade(_ context.Context, p pkgmgr.Package) error {
+	f.upgrades = append(f.upgrades, p.Name)
+	return nil
+}
+
+func (f *fakeManager) BinDirs() []string {
+	if f.goos == "windows" {
+		return nil
+	}
+	return []string{"/opt/homebrew/bin"}
+}
 
 func fakeEnv(goos string) (Env, *fakeManager) {
 	m := &fakeManager{goos: goos, installed: map[string]bool{}}
@@ -69,8 +80,8 @@ func names(rs []Recipe) []string {
 func TestForOS(t *testing.T) {
 	cases := map[string][]string{
 		"linux":   {"essentials", "code", "claude"},
-		"darwin":  {"essentials", "code", "claude", "apps", "android"},
-		"windows": {"essentials", "code", "claude", "apps", "android"},
+		"darwin":  {"essentials", "code", "claude", "apps", "android", "os-specific"},
+		"windows": {"essentials", "code", "claude", "apps", "android", "os-specific"},
 	}
 	for goos, want := range cases {
 		if got := names(ForOS(goos)); !slices.Equal(got, want) {
@@ -140,5 +151,42 @@ func TestInstallPackagesSkipsCommandsAlreadyOnPath(t *testing.T) {
 
 	if len(m.installs) != 0 {
 		t.Errorf("installs = %v, want none", m.installs)
+	}
+}
+
+func TestInstallPackagesIgnoresPathForPackagesThatShipWithTheOS(t *testing.T) {
+	env, m := fakeEnv("darwin")
+
+	for _, a := range installPackages(env, pkgmgr.Package{Name: "go", Brew: "go", ShipsWithOS: true}) {
+		if err := a.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if !slices.Equal(m.installs, []string{"go"}) {
+		t.Errorf("installs = %v, want [go]", m.installs)
+	}
+}
+
+func TestInstallPackagesUpgradesInstalledLatestPackages(t *testing.T) {
+	env, m := fakeEnv("windows")
+	m.installed["pwsh"] = true
+	m.installed["rg"] = true
+
+	for _, a := range installPackages(env,
+		pkgmgr.Package{Name: "pwsh", Winget: "Microsoft.PowerShell", Latest: true},
+		pkgmgr.Package{Name: "rg", Winget: "BurntSushi.ripgrep.MSVC"},
+		pkgmgr.Package{Name: "missing-latest", Winget: "Missing.Latest", Latest: true},
+	) {
+		if err := a.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if !slices.Equal(m.upgrades, []string{"pwsh"}) {
+		t.Errorf("upgrades = %v, want [pwsh]", m.upgrades)
+	}
+	if !slices.Equal(m.installs, []string{"missing-latest"}) {
+		t.Errorf("installs = %v, want [missing-latest]", m.installs)
 	}
 }

@@ -2,6 +2,7 @@ package setup
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/huh"
@@ -24,8 +25,9 @@ func Ask(defaults Answers, available, languages []recipes.Recipe) (Answers, erro
 
 	recipeChoices := recipeOptions(available)
 	languageChoices := recipeOptions(languages)
+	confirmed := map[string]*bool{}
 
-	form := huh.NewForm(
+	groups := []*huh.Group{
 		huh.NewGroup(
 			huh.NewInput().Title("username").Value(&a.Username).Validate(required("username")),
 			huh.NewInput().Title("email").Placeholder("email@mail.com").Value(&a.Email).Validate(validEmail),
@@ -48,6 +50,18 @@ func Ask(defaults Answers, available, languages []recipes.Recipe) (Answers, erro
 				Options(recipeChoices...).
 				Value(&a.Recipes),
 		).WithHideFunc(func() bool { return !a.Has(StepDependencies) }),
+	}
+	for _, r := range available {
+		if r.Question == "" {
+			continue
+		}
+		name := r.Name
+		confirmed[name] = new(bool)
+		groups = append(groups, huh.NewGroup(
+			huh.NewConfirm().Title(r.Question).Value(confirmed[name]),
+		).WithHideFunc(func() bool { return !a.Has(StepDependencies) || !slices.Contains(a.Recipes, name) }))
+	}
+	groups = append(groups,
 		huh.NewGroup(
 			huh.NewMultiSelect[string]().
 				Title("language tool chains to install").
@@ -63,9 +77,10 @@ func Ask(defaults Answers, available, languages []recipes.Recipe) (Answers, erro
 		).WithHideFunc(func() bool { return !a.Has(StepGPG) }),
 	)
 
-	if err := form.Run(); err != nil {
+	if err := huh.NewForm(groups...).Run(); err != nil {
 		return Answers{}, err
 	}
+	a.Confirmed = confirmedRecipes(confirmed, a.Recipes)
 	a.Username = strings.TrimSpace(a.Username)
 	a.Email = strings.TrimSpace(a.Email)
 	return a, nil
@@ -92,6 +107,16 @@ func defaultRecipes(available []recipes.Recipe) []string {
 	for _, r := range available {
 		if r.Default {
 			names = append(names, r.Name)
+		}
+	}
+	return names
+}
+
+func confirmedRecipes(answers map[string]*bool, chosen []string) []string {
+	var names []string
+	for _, name := range chosen {
+		if yes, ok := answers[name]; ok && *yes {
+			names = append(names, name)
 		}
 	}
 	return names

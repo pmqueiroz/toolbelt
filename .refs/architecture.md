@@ -24,7 +24,10 @@ Code is the truth. This file explains the *why* behind the shape it takes.
 - `internal/run/` — `Runner` executes commands. `Run` sends output to the
   log file (or the terminal too with `--verbose`), `Output` captures stdout,
   `Attached` wires stdin/stdout for interactive commands (git pull, gh).
-- `internal/plan/` — `Action{Description, Run}` and `Dedupe`.
+- `internal/plan/` — `Action{Description, Interactive, Run}` and `Dedupe`.
+  `Interactive` actions run without the spinner (`setup.Execute` logs the
+  description and runs them in the open) because they prompt on the terminal
+  (`sudo`, `chsh`); a spinner would own the TTY and hide the prompt.
 - `internal/pkgmgr/` — `Manager` interface with `brew` (linux, darwin) and
   `winget` (windows).
 - `internal/recipes/` — installable units (see below).
@@ -34,7 +37,7 @@ Code is the truth. This file explains the *why* behind the shape it takes.
   marker detection (`HasMarkers`), used by dot sync.
 - `internal/shellrc/` — the managed block in shell rc files (`blocks/`).
 - `internal/auth/` — ssh key, npm token, gpg signing key.
-- `internal/files/` — compare / write-with-backup / atomic write / `~` pretty
+- `internal/files/` — read-if-exists / compare / write-with-backup / atomic write / `~` pretty
   paths, shared by dots, shellrc and vault.
 - `internal/secret/` — masking used by `tb env`, `tb secret list` and the npm plan line.
   `Mask` keeps the first/last 4 chars and rejects values under 8; `Redact`
@@ -73,7 +76,9 @@ Code is the truth. This file explains the *why* behind the shape it takes.
 1. **Form** (`setup.Ask`): one huh form, nothing runs before it is
    submitted. Identity is prefilled from the global git config. Groups for
    recipes, language tool chains, npm token and gpg passphrase are hidden
-   unless their step is selected. There are no skip flags; unselecting a step is the skip.
+   unless their step is selected. A recipe with a `Question` gets a yes/no
+   confirm (default no) shown only when that recipe is selected; the names
+   answered yes land in `Answers.Confirmed`. There are no skip flags; unselecting a step is the skip.
 2. **Plan** (`setup.BuildPlan`): `Answers` + `Context` → ordered `[]Phase`:
    shell sources → dependencies → language tool chains → dot files → ssh
    key → npm token → gpg key.
@@ -124,16 +129,34 @@ tb's, and other tools depend on them.
 
 ## The extension point: recipes
 
-`Recipe{Name, Default, OS, Plan func(Env) []plan.Action}` in
-`internal/recipes/`, one file per recipe, registered in order in `All()`
-(`recipe.go`). Order is install order.
+`Recipe{Name, Default, OS, Question, LoginShell, Plan func(Env) []plan.Action}`
+in `internal/recipes/`, one file per recipe, registered in order in `All()`
+(`recipe.go`). Order is install order. `Env` carries `GOOS`, `Home`, the
+package manager, the runner, `Now` (for backups) and `Confirmed` (the user
+answered yes to this recipe's `Question`).
+
+Two recipes may share a `Name` when they are restricted to different OSes
+(`os-specific`): `ForOS` only ever returns one of them, so the form and plan
+see a single recipe.
 
 Packages are declared once with both IDs:
-`pkgmgr.Package{Name, Brew, Cask, Winget, OS}`. `installPackages` drops
+`pkgmgr.Package{Name, Brew, Cask, CaskOnLinux, Winget, OS, ShipsWithOS, Latest}`. `installPackages` drops
 packages the current manager can't install (casks on linux, brew-only tools
 on windows, `OS`-restricted ones), and at run time skips a package when its
 `Name` is already on PATH or the manager reports it installed — so tools
-installed some other way (apt, manual) are not reinstalled.
+installed some other way (apt, manual) are not reinstalled. `ShipsWithOS`
+turns the PATH check off: the OS has an old copy on PATH (macOS
+`/bin/bash` 3.2) that must not count as installed, so only the manager's own
+record does.
+
+`Latest` packages are kept current: when the manager reports one installed
+the action upgrades it (`brew upgrade`, `winget upgrade`) instead of
+skipping, and the plan line reads `install latest <name>`. A copy found
+only on PATH (installed some other way) is still left alone, so tb never
+installs a second copy next to it. `winget upgrade` exits with
+`0x8A15002B` (`APPINSTALLER_CLI_ERROR_UPDATE_NOT_APPLICABLE`) when nothing
+newer exists; that is treated as success. `brew upgrade` already exits 0
+in that case.
 
 Adding a recipe: create `internal/recipes/<name>.go` with a `Recipe` var,
 add it to `All()`, give every package both a brew name and a winget ID
@@ -143,15 +166,53 @@ add it to `All()`, give every package both a brew name and a winget ID
 backoff (`run.Retry`): the marketplace answers 503 now and then, and one
 flaky extension used to fail the whole action.
 
-Current recipes: `essentials`, `code`, `claude` (default)
-and `apps`, `android` (macOS/Windows only, because brew casks don't exist on
-linux).
+Current recipes: `essentials`, `code`, `claude` (default),
+`apps`, `android` (macOS/Windows only, because brew casks don't exist on
+linux) and `os-specific` (default, macOS/Windows only, see below).
 
 `CaskOnLinux` marks the exception: a cask that ships a plain binary artifact
 and installs fine with Linuxbrew. `claude` (Claude Code, cask `claude-code`,
 winget `Anthropic.ClaudeCode`) is one, so it installs on all three OSes.
 Its config is the `claude-settings.json` dot, not part of the recipe, so it
 syncs like every other dot.
+
+### os-specific
+
+One name, two recipes (`internal/recipes/os_specific.go`):
+
+- **Windows** — installs or upgrades to the latest PowerShell (`pwsh`, winget
+  `Microsoft.PowerShell`, `Latest`) and makes it Windows Terminal's default
+  profile, always (no question). 7 is the floor because mise's `activate
+  pwsh` needs it; Windows PowerShell 5.1 runs it badly. Latest rather than
+  "any 7" so an old 7.x left on the machine is upgraded too.
+  "Default" means `defaultProfile` in Windows Terminal's `settings.json` set
+  to `{574e775e-4f2a-5b96-ac1e-a2962a402336}`, the fixed GUID of the
+  dynamically generated PowerShell 7 profile. Every install flavour is
+  patched whose settings folder exists: Store stable and Preview
+  (`%LOCALAPPDATA%\Packages\Microsoft.WindowsTerminal[Preview]_8wekyb3d8bbwe\LocalState`)
+  and unpackaged (`%LOCALAPPDATA%\Microsoft\Windows Terminal`). None found
+  fails the action (open Windows Terminal once, rerun). The file is JSONC
+  (comments, trailing commas), so it is not parsed: `withDefaultProfile`
+  rewrites the first `"defaultProfile": "…"` in place, or inserts the key
+  right after the opening `{`, keeping everything else byte for byte. The
+  old file is backed up (`files.WriteWithBackup`).
+- **macOS** — installs or upgrades brew's `bash` (`ShipsWithOS`, `Latest`,
+  see above). Its
+  `Question` asks whether to make it the login shell; only on yes does the
+  plan add an `Interactive` action that:
+  1. appends `<brew bin>/bash` to `/etc/shells` with `sudo` when missing —
+     `chsh` refuses shells not listed there;
+  2. runs `chsh -s <brew bin>/bash` unless `dscl . -read /Users/<user>
+     UserShell` already says so (prompts for the user's password);
+  3. makes `~/.bash_profile` source `~/.bashrc` unless a non-comment line
+     already mentions `.bashrc`. macOS terminals start login shells, and
+     login bash reads `~/.bash_profile`, never `~/.bashrc`, where the
+     toolbelt block lives.
+
+  The recipe's `LoginShell: "bash"` makes `setup.BuildPlan` plan shell
+  sources as if `$SHELL` were bash (`shellEnv`), so `~/.bashrc` gets the
+  toolbelt block in the same run even when it doesn't exist yet. `.zshrc`
+  keeps its block too.
 
 ### Language tool chains
 
@@ -365,5 +426,11 @@ answers with through `internal/ui`. Details in [ask.md](./ask.md).
   copy; sync only visits current dots.
 - Machines set up before dot linking keep copied files until `tb setup` runs
   the dots step again (no `vars.json`, so `tb dots sync` can't render).
+- On Windows the first `tb setup` writes the toolbelt block only into the
+  profiles of PowerShells installed when the plan was built: shell sources
+  are planned before `os-specific` installs PowerShell 7, so its profile gets
+  the block on the next `tb setup`.
+- `tb uninstall` leaves the `~/.bash_profile` line that sources `~/.bashrc`
+  and the `/etc/shells` entry; the login shell stays brew's bash.
 - `tb uninstall` on Windows leaves the install dir entry that `install.ps1`
   added to the user `Path`, and the empty install dir.

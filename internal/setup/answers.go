@@ -36,6 +36,7 @@ type Answers struct {
 	Email         string
 	Steps         []Step
 	Recipes       []string
+	Confirmed     []string
 	Languages     []string
 	NPMToken      string
 	GPGPassphrase string

@@ -33,6 +33,14 @@ func Compare(path string, content []byte) (State, error) {
 	return Differs, nil
 }
 
+func ReadIfExists(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	return string(data), err
+}
+
 func BackupPath(path string, now time.Time) string {
 	return fmt.Sprintf("%s.%s.bak", path, now.Format("20060102_150405"))
 }

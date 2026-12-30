@@ -69,3 +69,17 @@ func assertMissing(t *testing.T, path string) {
 		t.Errorf("%s should not exist", path)
 	}
 }
+
+func TestReadIfExistsTreatsMissingFileAsEmpty(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "rc")
+
+	if got, err := ReadIfExists(path); err != nil || got != "" {
+		t.Errorf("missing file = %q, %v", got, err)
+	}
+
+	os.WriteFile(path, []byte("hello"), 0o644)
+	if got, err := ReadIfExists(path); err != nil || got != "hello" {
+		t.Errorf("existing file = %q, %v", got, err)
+	}
+}

@@ -16,6 +16,8 @@ type Package struct {
 	CaskOnLinux bool
 	Winget      string
 	OS          []string
+	ShipsWithOS bool
+	Latest      bool
 }
 
 type Manager interface {
@@ -23,6 +25,7 @@ type Manager interface {
 	ID(p Package) string
 	Installed(ctx context.Context, p Package) bool
 	Install(ctx context.Context, p Package) error
+	Upgrade(ctx context.Context, p Package) error
 	BinDirs() []string
 }
 

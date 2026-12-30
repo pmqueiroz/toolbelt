@@ -23,7 +23,7 @@ func Execute(ctx context.Context, phases []Phase, verbose bool) []Failure {
 				return append(failures, Failure{a.Description, ctx.Err()})
 			}
 			var err error
-			if verbose {
+			if verbose || a.Interactive {
 				ui.Info(a.Description)
 				err = a.Run(ctx)
 			} else {

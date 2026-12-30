@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/pmqueiroz/toolbelt/internal/pkgmgr"
 	"github.com/pmqueiroz/toolbelt/internal/plan"
@@ -11,16 +12,21 @@ import (
 )
 
 type Env struct {
-	GOOS string
-	Pkg  pkgmgr.Manager
-	Run  *run.Runner
+	GOOS      string
+	Home      string
+	Pkg       pkgmgr.Manager
+	Run       *run.Runner
+	Now       time.Time
+	Confirmed bool
 }
 
 type Recipe struct {
-	Name    string
-	Default bool
-	OS      []string
-	Plan    func(env Env) []plan.Action
+	Name       string
+	Default    bool
+	OS         []string
+	Question   string
+	LoginShell string
+	Plan       func(env Env) []plan.Action
 }
 
 func All() []Recipe {
@@ -30,6 +36,8 @@ func All() []Recipe {
 		claude,
 		apps,
 		android,
+		osSpecificWindows,
+		osSpecificDarwin,
 	}
 }
 
@@ -70,10 +78,17 @@ func installPackages(env Env, pkgs ...pkgmgr.Package) []plan.Action {
 		if !pkgmgr.Supports(env.Pkg, env.GOOS, p) {
 			continue
 		}
+		verb := "install"
+		if p.Latest {
+			verb = "install latest"
+		}
 		actions = append(actions, plan.Action{
-			Description: fmt.Sprintf("install %s (%s %s)", p.Name, env.Pkg.Name(), env.Pkg.ID(p)),
+			Description: fmt.Sprintf("%s %s (%s %s)", verb, p.Name, env.Pkg.Name(), env.Pkg.ID(p)),
 			Run: func(ctx context.Context) error {
-				if run.Exists(p.Name) || env.Pkg.Installed(ctx, p) {
+				if p.Latest && env.Pkg.Installed(ctx, p) {
+					return env.Pkg.Upgrade(ctx, p)
+				}
+				if (!p.ShipsWithOS && run.Exists(p.Name)) || env.Pkg.Installed(ctx, p) {
 					env.Run.Logf("%s already installed. skipping", p.Name)
 					return nil
 				}

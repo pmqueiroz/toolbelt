@@ -4,6 +4,7 @@ import "context"
 
 type Action struct {
 	Description string
+	Interactive bool
 	Run         func(ctx context.Context) error
 }
 

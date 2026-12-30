@@ -22,7 +22,7 @@ func TestValidEmail(t *testing.T) {
 
 func TestDefaultRecipes(t *testing.T) {
 	got := defaultRecipes(recipes.ForOS("darwin"))
-	if !slices.Equal(got, []string{"essentials", "code", "claude"}) {
+	if !slices.Equal(got, []string{"essentials", "code", "claude", "os-specific"}) {
 		t.Errorf("defaultRecipes = %v", got)
 	}
 }
@@ -31,5 +31,16 @@ func TestDefaultLanguagesIsNode(t *testing.T) {
 	got := defaultRecipes(recipes.LanguagesForOS("linux"))
 	if !slices.Equal(got, []string{"node"}) {
 		t.Errorf("defaultRecipes(languages) = %v", got)
+	}
+}
+
+func TestConfirmedRecipesKeepsOnlyChosenYesAnswers(t *testing.T) {
+	yes, no := true, false
+	answers := map[string]*bool{"os-specific": &yes, "other": &no, "unchosen": &yes}
+
+	got := confirmedRecipes(answers, []string{"essentials", "os-specific", "other"})
+
+	if !slices.Equal(got, []string{"os-specific"}) {
+		t.Errorf("confirmedRecipes = %v", got)
 	}
 }
