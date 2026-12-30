@@ -68,8 +68,26 @@ Code is the truth. This file explains the *why* behind the shape it takes.
 - `internal/setup/` — the `tb setup` flow: form, plan, execute, summary.
 - `scripts/` — `install.sh` / `install.ps1` bootstrap one-liners, served by
   GitHub Pages at `https://toolbelt.pmqueiroz.dev` (`CNAME` file included).
-- `dots/keychron_k6_pro.json` — keyboard config kept for reference; nothing
-  installs it.
+- `dots/monsgeek_fun60_ultra.json` — config of the keyboard in use, kept for
+  reference; nothing installs it. Written by `tools/fun60_dump.py`: the top
+  half is decoded, `raw` holds the bytes as the keyboard returned them.
+- `tools/fun60_dump.py` — refreshes that file (`python tools/fun60_dump.py
+  [output]`, Python 3 stdlib only, MonsGeek Driver v4 open, keyboard on
+  cable). In `tools/` because `scripts/` is published to GitHub Pages. The
+  driver has no file export, so the script talks to its local gRPC-web
+  service (`127.0.0.1:3814`), with the protocol taken from the driver's own
+  bundle:
+  - It only sends commands listed in `READ_COMMANDS`; ids below 128 write to
+    the keyboard and are refused.
+  - Page replies carry no page id and the open app can interleave its own
+    requests, so it reads until two full passes in a row match (max 5) and
+    writes nothing otherwise.
+  - `remaps` is the diff against the factory tables; a key moved to another
+    slot of its own binding is not a remap. Unknown bindings show as `RAW_…`.
+  - `magnetism` covers the active profile only: the read command has no
+    profile argument. Macros are saved raw, not decoded.
+- `dots/keychron_k6_pro.json` — config of the previous keyboard, still owned;
+  kept for reference, nothing installs it.
 
 ## tb setup
 
